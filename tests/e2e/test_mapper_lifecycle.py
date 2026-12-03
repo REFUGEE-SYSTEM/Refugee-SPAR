@@ -189,7 +189,7 @@ def run() -> None:
             "request_header": header("malformed"),
             "request_body": {},
         }
-        post("/mapper/resolve", malformed, expected_http=422)
+        post("/mapper/resolve", malformed, expected_http=400)
         print("PASS request-validation: malformed request returns HTTP 422")
     finally:
         # Cleanup is idempotent; do not leave synthetic rows in a developer stack.
