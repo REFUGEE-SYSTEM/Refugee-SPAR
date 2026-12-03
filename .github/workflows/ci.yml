@@ -57,9 +57,9 @@ jobs:
       - name: Seed fictional integration fixtures
         run: SEED_FROM_FIXTURE=true ./scripts/seed-demo.sh
       - name: Run mapper-core unit tests
-        run: docker compose exec -T spar-mapper-api sh -lc 'pip install --no-cache-dir pytest && pytest -q /src/mapper-core/tests'
+        run: docker compose exec -T spar-mapper-api sh -lc 'pip install --no-cache-dir pytest pytest-asyncio && pytest -q /src/mapper-core/tests'
       - name: Run beneficiary API unit tests
-        run: docker compose exec -T spar-bene-api sh -lc 'pip install --no-cache-dir pytest && pytest -q /src/bene-portal-api/tests'
+        run: docker compose exec -T spar-bene-api sh -lc 'pip install --no-cache-dir pytest pytest-asyncio && pytest -q /src/bene-portal-api/tests'
       - name: Run live mapper lifecycle tests
         env:
           SPAR_MAPPER_URL: http://127.0.0.1:18390
