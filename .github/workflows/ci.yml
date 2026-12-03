@@ -21,6 +21,7 @@ jobs:
   validate:
     name: Source and Compose validation
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -43,6 +44,7 @@ jobs:
     name: SPAR API and database integration tests
     runs-on: ubuntu-latest
     needs: validate
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Generate isolated CI configuration
