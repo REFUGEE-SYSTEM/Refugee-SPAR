@@ -13,8 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: spar-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Give each workflow attempt its own group: never cancel a running CI run.
+  group: spar-ci-${{ github.run_id }}-${{ github.run_attempt }}
+  cancel-in-progress: false
 
 jobs:
   validate:
