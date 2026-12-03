@@ -1,0 +1,85 @@
+name: SPAR CI
+
+on:
+  push:
+    branches: [develop, "test/**"]
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+  schedule:
+    - cron: "23 2 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spar-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Source and Compose validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate Python sources
+        run: python -m compileall -q vendor/spar
+      - name: Validate shell scripts
+        run: |
+          set -euo pipefail
+          find scripts -maxdepth 1 -name '*.sh' -print0 | while IFS= read -r -d '' file; do
+            bash -n "$file"
+          done
+      - name: Generate isolated CI configuration
+        run: ./scripts/init-env.sh
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
+
+  integration:
+    name: SPAR API and database integration tests
+    runs-on: ubuntu-latest
+    needs: validate
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate isolated CI configuration
+        run: |
+          ./scripts/init-env.sh
+          {
+            echo "SPAR_MAPPER_PORT=18390"
+            echo "SPAR_BENE_PORT=18391"
+            echo "SPAR_POSTGRES_PORT=15735"
+          } >> .env
+      - name: Build, migrate, and start SPAR
+        run: ./scripts/up.sh
+      - name: Seed fictional integration fixtures
+        run: SEED_FROM_FIXTURE=true ./scripts/seed-demo.sh
+      - name: Run mapper-core unit tests
+        run: docker compose exec -T spar-mapper-api sh -lc 'pip install --no-cache-dir pytest && pytest -q /src/mapper-core/tests'
+      - name: Run beneficiary API unit tests
+        run: docker compose exec -T spar-bene-api sh -lc 'pip install --no-cache-dir pytest && pytest -q /src/bene-portal-api/tests'
+      - name: Run live mapper lifecycle tests
+        env:
+          SPAR_MAPPER_URL: http://127.0.0.1:18390
+        run: python3 tests/e2e/test_mapper_lifecycle.py
+      - name: Run stack smoke tests
+        run: ./scripts/smoke-test.sh
+      - name: Collect diagnostics on failure
+        if: failure()
+        run: |
+          mkdir -p ci-diagnostics
+          docker compose ps > ci-diagnostics/compose-ps.txt || true
+          docker compose logs --no-color > ci-diagnostics/compose.log 2>&1 || true
+      - name: Upload diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spar-ci-diagnostics
+          path: ci-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop isolated stack and remove CI volumes
+        if: always()
+        run: docker compose down --volumes --remove-orphans
