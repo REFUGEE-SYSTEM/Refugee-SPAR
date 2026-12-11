@@ -22,6 +22,7 @@ if [[ ! -f .env ]]; then
 fi
 
 CLI_SEED_FROM_FIXTURE="${SEED_FROM_FIXTURE:-}"
+CLI_REGISTRY_RO_DSN="${REGISTRY_RO_DSN:-}"
 
 set -a
 # shellcheck disable=SC1091
@@ -31,25 +32,35 @@ set +a
 BANK_CODE="${SPAR_BANK_CODE:-EXAMPLE-BANK}"
 BRANCH_CODE="${SPAR_BRANCH_CODE:-MAIN}"
 USE_FIXTURE="${CLI_SEED_FROM_FIXTURE:-${SEED_FROM_FIXTURE:-false}}"
+EFFECTIVE_RO_DSN="${CLI_REGISTRY_RO_DSN:-${REGISTRY_RO_DSN:-}}"
 
 TMP_ROWS="$(mktemp)"
 TMP_SQL="$(mktemp)"
 trap 'rm -f "$TMP_ROWS" "$TMP_SQL"' EXIT
 
+SOURCE_DESC=""
 if [[ "$USE_FIXTURE" == "true" ]]; then
-  echo "[seed-demo] Reading fictional demo IDs from fixtures/demo-ids.csv ..."
   tail -n +2 fixtures/demo-ids.csv | tr ',' '\t' > "$TMP_ROWS"
-elif [[ -n "${REGISTRY_RO_DSN:-}" ]]; then
-  echo "[seed-demo] Querying RECOGNISED_REFUGEE + ACTIVE IDs via REGISTRY_RO_DSN (read-only) ..."
-  docker compose exec -T postgres psql "$REGISTRY_RO_DSN" -At -F $'\t' -c \
+  SOURCE_DESC="fixtures/demo-ids.csv (SEED_FROM_FIXTURE=true)"
+elif [[ -n "$EFFECTIVE_RO_DSN" ]]; then
+  if docker compose exec -T postgres psql "$EFFECTIVE_RO_DSN" -At -F $'\t' -c \
     "SELECT internal_record_id, COALESCE(functional_record_id, internal_record_id), COALESCE(first_name, ''), COALESCE(last_name, '')
      FROM g2p_register_refugees
      WHERE legal_status = 'RECOGNISED_REFUGEE' AND record_status = 'ACTIVE'
-     ORDER BY internal_record_id;" > "$TMP_ROWS"
-else
-  echo "ERROR: Set REGISTRY_RO_DSN in .env or run with SEED_FROM_FIXTURE=true." >&2
-  exit 1
+     ORDER BY internal_record_id;" > "$TMP_ROWS" 2>/dev/null; then
+    REG_COUNT="$(grep -cve '^\s*$' "$TMP_ROWS" || true)"
+    if [[ "${REG_COUNT:-0}" -gt 0 ]]; then
+      SOURCE_DESC="Refugee-Registry (${REG_COUNT} RECOGNISED_REFUGEE + ACTIVE people)"
+    fi
+  fi
 fi
+
+if [[ -z "$SOURCE_DESC" ]]; then
+  tail -n +2 fixtures/demo-ids.csv | tr ',' '\t' > "$TMP_ROWS"
+  SOURCE_DESC="fixtures/demo-ids.csv (Registry has no people or REGISTRY_RO_DSN unavailable)"
+fi
+
+echo "[seed-demo] Source: ${SOURCE_DESC}"
 
 {
   echo "BEGIN;"
