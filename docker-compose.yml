@@ -8,6 +8,8 @@ services:
       POSTGRES_DB: ${SPAR_DB_NAME:-spardb}
     ports:
       - "${SPAR_POSTGRES_PORT:-5735}:5432"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - refugee_spar_postgres_data:/var/lib/postgresql/data
     networks:
