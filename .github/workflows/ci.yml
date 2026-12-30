@@ -57,8 +57,12 @@ jobs:
           } >> .env
       - name: Build, migrate, and start SPAR
         run: ./scripts/up.sh
-      - name: Seed fictional integration fixtures
-        run: SEED_FROM_FIXTURE=true ./scripts/seed-demo.sh
+      - name: Wait for fictional integration fixtures from spar-demo-autosync
+        run: |
+          for i in $(seq 1 30); do
+            [ "$(docker compose exec -T postgres psql -U sparuser -d spardb -tAc 'SELECT COUNT(*) FROM id_fa_mappings WHERE active = true;' 2>/dev/null || echo 0)" -ge 1 ] && break
+            sleep 2
+          done
       - name: Run mapper-core unit tests
         run: docker compose exec -T spar-mapper-api sh -lc 'pip install --no-cache-dir pytest pytest-asyncio && pytest -q /src/mapper-core/tests'
       - name: Run beneficiary API unit tests
