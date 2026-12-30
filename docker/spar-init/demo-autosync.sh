@@ -18,22 +18,35 @@ echo "[spar-demo-autosync] Starting demo-only sync (interval=${INTERVAL}s, bank=
 
 sync_once() {
   tmp_rows="$(mktemp)"
+  tmp_err="$(mktemp)"
   tmp_sql="$(mktemp)"
-  trap 'rm -f "$tmp_rows" "$tmp_sql"' RETURN
 
-  source_desc=""
-  if [ -n "$DSN" ] && psql "$DSN" -At -F "$(printf '\t')" -c \
+  if [ -z "$DSN" ]; then
+    echo "[spar-demo-autosync] ERROR: REGISTRY_RO_DSN is empty; cannot query Refugee-Registry." >&2
+    rm -f "$tmp_rows" "$tmp_err" "$tmp_sql"
+    return 1
+  fi
+
+  if ! psql "$DSN" -At -F "$(printf '\t')" -c \
     "SELECT internal_record_id, COALESCE(functional_record_id, internal_record_id), COALESCE(first_name, ''), COALESCE(last_name, '')
      FROM g2p_register_refugees
      WHERE legal_status = 'RECOGNISED_REFUGEE' AND record_status = 'ACTIVE'
-     ORDER BY internal_record_id;" > "$tmp_rows" 2>/dev/null; then
-    reg_cnt="$(grep -cve '^[[:space:]]*$' "$tmp_rows" || true)"
-    source_desc="Refugee-Registry (${reg_cnt:-0} RECOGNISED_REFUGEE + ACTIVE)"
+     ORDER BY internal_record_id;" > "$tmp_rows" 2>"$tmp_err"; then
+    err_msg="$(head -n 3 "$tmp_err" | tr '\n' ' ')"
+    echo "[spar-demo-autosync] ERROR: Failed to connect or authenticate to Refugee-Registry: ${err_msg}" >&2
+    rm -f "$tmp_rows" "$tmp_err" "$tmp_sql"
+    return 1
+  fi
+
+  reg_cnt="$(grep -cve '^[[:space:]]*$' "$tmp_rows" || true)"
+  if [ "${reg_cnt:-0}" -gt 0 ]; then
+    source_desc="Refugee-Registry (${reg_cnt} RECOGNISED_REFUGEE + ACTIVE)"
   elif [ -f "$FIXTURE_CSV" ]; then
     tail -n +2 "$FIXTURE_CSV" | tr ',' '\t' > "$tmp_rows"
-    source_desc="fixtures/demo-ids.csv (Registry unreachable)"
+    source_desc="fixtures/demo-ids.csv (Registry has 0 RECOGNISED_REFUGEE + ACTIVE rows)"
   else
-    echo "[spar-demo-autosync] Registry unreachable and no $FIXTURE_CSV found; will retry."
+    echo "[spar-demo-autosync] Registry has 0 eligible rows and no $FIXTURE_CSV found; nothing to sync."
+    rm -f "$tmp_rows" "$tmp_err" "$tmp_sql"
     return 0
   fi
 
@@ -51,6 +64,7 @@ sync_once() {
   } > "$tmp_sql"
 
   PGPASSWORD="${SPAR_DB_PASSWORD}" psql -v ON_ERROR_STOP=1 -h postgres -U "$SPAR_USER" -d "$SPAR_DB" -f "$tmp_sql" >/dev/null
+  rm -f "$tmp_rows" "$tmp_err" "$tmp_sql"
   echo "[spar-demo-autosync] Synced from ${source_desc}."
 }
 
