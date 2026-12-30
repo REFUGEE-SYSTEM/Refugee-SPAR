@@ -110,6 +110,32 @@ services:
       retries: 15
       start_period: 10s
 
+  spar-demo-autosync:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    restart: on-failure
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      SPAR_DEMO_AUTOSYNC: ${SPAR_DEMO_AUTOSYNC:-true}
+      SPAR_DEMO_AUTOSYNC_INTERVAL: ${SPAR_DEMO_AUTOSYNC_INTERVAL:-60}
+      SPAR_DB_USER: ${SPAR_DB_USER:-sparuser}
+      SPAR_DB_PASSWORD: ${SPAR_DB_PASSWORD}
+      SPAR_DB_NAME: ${SPAR_DB_NAME:-spardb}
+      SPAR_BANK_CODE: ${SPAR_BANK_CODE:-EXAMPLE-BANK}
+      SPAR_BRANCH_CODE: ${SPAR_BRANCH_CODE:-MAIN}
+      REGISTRY_RO_DSN: ${REGISTRY_RO_DSN:-postgresql://pbms_reader:admin@host.docker.internal:5535/refugee_registry_db}
+    volumes:
+      - ./docker/spar-init/demo-autosync.sh:/demo-autosync.sh:ro
+      - ./fixtures:/fixtures:ro
+    networks:
+      - refugee_spar_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      spar-mapper-api:
+        condition: service_healthy
+    entrypoint: ["sh", "/demo-autosync.sh"]
+
 volumes:
   refugee_spar_postgres_data:
 
